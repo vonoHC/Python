@@ -48,3 +48,165 @@ Archivos necesarios en la raíz del proyecto:
 ## 4. Instalación
 
 1. Ubicarse en la carpeta del proyecto y crear el entorno virtual:
+
+~~~bash
+python3 -m venv venv
+~~~
+
+2. Activar el entorno virtual:
+
+~~~bash
+source venv/bin/activate
+~~~
+
+En Windows se activa con `venv\Scripts\activate`.
+
+3. Instalar las dependencias:
+
+~~~bash
+pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib
+~~~
+
+## 5. Configuración de credenciales y generación del token (Gmail API)
+
+### 5.1 Crear el proyecto y habilitar la API
+
+1. Acceder a [Google Cloud Console](https://console.cloud.google.com/) e iniciar sesión con la cuenta de Google que se usará para los envíos.
+2. Crear un nuevo proyecto (o seleccionar uno existente).
+3. Ir a **API y servicios > Biblioteca**.
+4. Buscar **Gmail API**, seleccionarla y hacer clic en **Habilitar**.
+
+[Captura pendiente: Gmail API habilitada]
+
+### 5.2 Configurar la pantalla de consentimiento OAuth
+
+1. Ir a **API y servicios > Pantalla de consentimiento de OAuth**.
+2. Seleccionar el tipo de usuario **Externo**.
+3. Completar los campos obligatorios (nombre de la aplicación, correo de soporte y correo de desarrollador) y guardar.
+4. En **Permisos (Scopes)**, agregar el scope requerido por la herramienta: `https://www.googleapis.com/auth/gmail.compose` (permite crear borradores y enviar correos, sin acceso de lectura a la bandeja de entrada).
+5. En **Usuarios de prueba (Test users)**, agregar la dirección de Gmail que realizará los envíos y guardar los cambios. Este paso es obligatorio mientras la aplicación esté en modo de prueba.
+
+[Captura pendiente: pantalla de consentimiento y usuarios de prueba]
+
+### 5.3 Generar el archivo `credentials.json`
+
+1. Ir a **API y servicios > Credenciales**.
+2. Hacer clic en **Crear credenciales > ID de cliente de OAuth**.
+3. En **Tipo de aplicación**, seleccionar **App de escritorio**.
+4. Asignar un nombre y hacer clic en **Crear**.
+5. Descargar el archivo JSON generado, renombrarlo a `credentials.json` y colocarlo en la raíz del proyecto (junto al script principal).
+
+[Captura pendiente: creación del ID de cliente OAuth]
+
+### 5.4 Generar el archivo `token.json`
+
+1. Ejecutar el script por primera vez desde la terminal con el entorno virtual activo.
+2. Se abrirá automáticamente el navegador para iniciar sesión en la cuenta de Google autorizada.
+3. Si aparece el aviso “Google no ha verificado esta aplicación”, seleccionar **Configuración avanzada > Ir a [nombre de la app] (no seguro)** y hacer clic en **Continuar**.
+4. Conceder los permisos solicitados. Al finalizar, la herramienta crea automáticamente el archivo `token.json` en la raíz del proyecto para futuras ejecuciones sin volver a pedir inicio de sesión.
+
+[Captura pendiente: autorización en el navegador]
+
+## 6. Preparación de los archivos de entrada
+
+### 6.1 Lista de destinatarios (`destinatarios.csv`)
+
+Archivo CSV con codificación UTF-8 y una fila de encabezado con exactamente estas dos columnas: `correo` y `destino`. Las filas con alguno de los dos campos vacío se ignoran.
+
+~~~csv
+correo,destino
+reclutamiento@ejemplo-banco.local,Banco Ejemplo Norte
+talento@ejemplo-tech.local,Soluciones Tech Caribe
+rrhh@ejemplo-telecom.local,Telecomunicaciones del Sur
+pasantias@ejemplo-sec.local,CyberGuard Dominicana
+~~~
+
+### 6.2 Plantilla del mensaje (`mensaje.txt`)
+
+Texto plano con el cuerpo del correo. El marcador `{destino}` se reemplaza por el nombre del destino de cada fila del CSV. Ejemplo del inicio de la plantilla:
+
+~~~text
+Estimado equipo de {destino}:
+
+Me llamo Sofía Morales y soy estudiante de Grado en Diseño Gráfico y Multimedia.
+Les escribo para consultar si cuentan con un programa de prácticas o pasantías...
+~~~
+
+Importante: el reemplazo se hace con `str.format()`, por lo que cualquier otra llave `{` o `}` en el texto debe escribirse duplicada (`{{` y `}}`); de lo contrario el script falla al generar el mensaje.
+
+### 6.3 Archivo adjunto
+
+Colocar el PDF a adjuntar en la raíz del proyecto. Es obligatorio: si el archivo no existe, el script detiene el proceso con un error crítico.
+
+### 6.4 Constantes de configuración
+
+En la parte superior del script se encuentran los parámetros que se pueden modificar:
+
+| Constante | Descripción |
+| --- | --- |
+| `ARCHIVO_DESTINATARIOS` | Nombre del CSV de destinatarios (por defecto `destinatarios.csv`). |
+| `ARCHIVO_MENSAJE` | Nombre de la plantilla del mensaje (por defecto `mensaje.txt`). |
+| `ARCHIVO_CV` | Nombre del PDF a adjuntar. Debe coincidir exactamente con el archivo real. |
+| `ASUNTO` | Asunto del correo, igual para todos los destinatarios. |
+| `PAUSA_SEGUNDOS` | Segundos de espera entre un envío y el siguiente (por defecto 3). |
+| `SCOPES` | Permisos solicitados a Google. Solo debe cambiarse si cambia la funcionalidad. |
+
+## 7. Ejecución
+
+Con el entorno virtual activo, desde la raíz del proyecto:
+
+~~~bash
+python3 code
+~~~
+
+Flujo de ejecución:
+
+1. El script carga el CSV y la plantilla.
+2. Muestra la cantidad de correos a enviar, el archivo adjunto y la lista de destinos.
+3. Solicita confirmación: `¿Confirmas el envío? (s/n)`. Cualquier respuesta distinta de `s` cancela el proceso sin enviar nada.
+4. Si hay confirmación, se autentica con Gmail (usando `token.json`, o abriendo el navegador si es la primera vez).
+5. Envía un correo por destinatario, mostrando el progreso, con una pausa entre cada uno.
+6. Al terminar, muestra el total de correos enviados.
+
+Ejemplo de salida (con los datos de prueba):
+
+~~~text
+Se enviarán 4 correos con el CV: CV.pdf
+Destinos:
+- Banco Ejemplo Norte (reclutamiento@ejemplo-banco.local)
+- Soluciones Tech Caribe (talento@ejemplo-tech.local)
+- Telecomunicaciones del Sur (rrhh@ejemplo-telecom.local)
+- CyberGuard Dominicana (pasantias@ejemplo-sec.local)
+
+¿Confirmas el envío? (s/n): s
+[1/4] Enviado a Banco Ejemplo Norte (reclutamiento@ejemplo-banco.local)
+[2/4] Enviado a Soluciones Tech Caribe (talento@ejemplo-tech.local)
+[3/4] Enviado a Telecomunicaciones del Sur (rrhh@ejemplo-telecom.local)
+[4/4] Enviado a CyberGuard Dominicana (pasantias@ejemplo-sec.local)
+
+Proceso terminado. Total enviados: 4/4
+~~~
+
+[Captura pendiente: ejecución del script en la terminal]
+
+## 8. Funcionamiento interno
+
+| Función | Qué hace |
+| --- | --- |
+| `obtener_servicio()` | Carga `token.json` si existe; si el token expiró lo renueva con el refresh token; si no hay token válido inicia el flujo OAuth con `credentials.json` (abre el navegador), guarda el nuevo `token.json` y devuelve el cliente de la API de Gmail. |
+| `cargar_destinatarios(ruta)` | Lee el CSV con `csv.DictReader` (codificación `utf-8-sig`) y devuelve una lista de pares `(correo, destino)`, omitiendo filas incompletas. |
+| `cargar_plantilla(ruta)` | Lee el archivo de texto con el cuerpo del mensaje. |
+| `crear_mensaje(...)` | Construye el correo con `EmailMessage` (destinatario, asunto, cuerpo y PDF adjunto) y lo codifica en base64 URL-safe, el formato que exige la API de Gmail. Lanza `FileNotFoundError` si no existe el adjunto. |
+| `main()` | Orquesta todo: carga datos, muestra el resumen, pide confirmación y envía con `users().messages().send()`, manejando errores por destinatario y aplicando la pausa entre envíos. |
+
+### Manejo de errores
+
+- Error de la API (`HttpError`): se muestra el mensaje para ese destinatario y el script continúa con el siguiente.
+- Adjunto no encontrado (`FileNotFoundError`): se considera un error crítico y se detiene todo el proceso.
+
+## 9. Seguridad y buenas prácticas
+
+- No subir `credentials.json` ni `token.json` a repositorios públicos; agregarlos al `.gitignore`. Tampoco subir datos personales como el CV o listas reales de correos.
+- `token.json` da acceso a enviar correos desde la cuenta: tratarlo como una contraseña.
+- Si se cambian los scopes en Google Cloud o en el código, eliminar `token.json` y volver a ejecutar el script para regenerar el token con los nuevos permisos.
+- Probar siempre primero con un CSV de prueba que contenga direcciones propias antes de enviar a destinatarios
